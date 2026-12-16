@@ -9,7 +9,9 @@ import { clamp, damp } from './util'
 /** Engine power over mass, in watts per kilogram: about 565 hp in 1,250 kg. */
 const POWER = 336
 const TRACTION = 11.5
-const BRAKES = 17
+/** Braking in m/s² at a standstill; the wing adds to it with the square of the speed, as it does to grip. */
+const BRAKES = 20
+const BRAKES_AERO = 0.0022
 const DRAG = 0.00072
 const BEST_KEY = 'nuno.spa.best'
 
@@ -67,6 +69,9 @@ export async function createCar(game: Game): Promise<Place> {
 		car.setLights({ head: true })
 		let cockpit = false
 		const dash = { speed: 0, gear: 0, revs: 0 }
+		/** How far the keys and the mouse have each turned the wheel, from -1 to 1 of what the tyres can use. */
+		let keyed = 0
+		let mouse = 0
 		/** The driver has asked to get out: the car brakes to a halt by itself, and then they do. */
 		let stopping = false
 		let cameraYaw = heading
@@ -95,8 +100,9 @@ export async function createCar(game: Game): Promise<Place> {
 				const onTrack = spot.side < here.left + 1 && -spot.side < here.right + 1
 
 				let accel = gas * Math.min(TRACTION, POWER / Math.max(speed, 1))
-				if (stopping) accel -= Math.sign(speed) * BRAKES
-				else accel -= brake * (speed > 0.5 ? BRAKES : 4)
+				const brakes = BRAKES + BRAKES_AERO * speed * speed
+				if (stopping) accel -= Math.sign(speed) * brakes
+				else accel -= brake * (speed > 0.5 ? brakes : 4)
 				accel -= DRAG * speed * Math.abs(speed) + Math.sign(speed) * 0.3
 				// Off the road the car is ploughing through water.
 				if (!onTrack) accel -= speed * 1.4
@@ -106,9 +112,16 @@ export async function createCar(game: Game): Promise<Place> {
 				if (!gas && !brake && Math.abs(speed) < 0.2) speed = 0
 
 				// The tyres can only turn the car so hard; more grip with speed, from the wing.
-				const grip = onTrack ? 16 + 0.0028 * speed * speed : 5
-				const lock = Math.min(0.5, Math.atan((grip * car.wheelbase) / Math.max(speed * speed, 1)) * 1.2)
-				steer = damp(steer, -axes.x * lock, 7, dt)
+				const grip = onTrack ? 19 + 0.0028 * speed * speed : 5
+				const lock = Math.min(0.5, Math.atan((grip * car.wheelbase) / Math.max(speed * speed, 1)) * 1.1)
+				// A key is all or nothing, so it winds the wheel on at a steady rate, slower the faster the car
+				// is going: a tap is a small correction and a hold is full lock. It unwinds twice as fast.
+				const wind = 1 / (0.18 + Math.abs(speed) * 0.0055)
+				const rate = (axes.x === 0 || axes.x * keyed < 0 ? wind * 2.2 : wind) * dt
+				keyed += clamp(axes.x - keyed, -rate, rate)
+				// The mouse turns the wheel directly, and the wheel springs back to the middle.
+				mouse = clamp(mouse + game.input.lookX * 0.002, -1, 1) * Math.exp(-dt * 1.2)
+				steer = -clamp(keyed + mouse, -1, 1) * lock
 				const limit = grip / Math.max(Math.abs(speed), 3)
 				const turn = clamp((speed * Math.tan(steer)) / car.wheelbase, -limit, limit)
 				heading += turn * dt
@@ -214,6 +227,8 @@ export async function createCar(game: Game): Promise<Place> {
 		}
 	}
 
+	// For tests in the dev server: read the car's state, and set its speed.
+	if (import.meta.env.DEV) root.userData.test = { get: () => ({ x, z, heading, speed, steer }), speed: (value: number) => (speed = value) }
 	const centre = new THREE.Vector3()
 	return {
 		root,
