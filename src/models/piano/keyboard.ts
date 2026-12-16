@@ -97,7 +97,8 @@ export function buildKeyboard(m: Materials): Keyboard {
 		const pitch = midi % 12
 		const [left, right] = slot(pitch)
 		if (L.isBlack(midi)) {
-			keys.push({ geometry: black, x: L.KEYS_LEFT + whites * L.WHITE + (left + right) / 2, black: true })
+			// Its slot is measured from the left edge of the white key before it.
+			keys.push({ geometry: black, x: L.KEYS_LEFT + (whites - 1) * L.WHITE + (left + right) / 2, black: true })
 			continue
 		}
 		const name = midi === 21 ? 'first' : midi === 108 ? 'last' : String(pitch)
