@@ -66,6 +66,8 @@ export async function createCar(game: Game): Promise<Place> {
 		doorTarget = 0
 		car.setLights({ head: true })
 		let cockpit = false
+		/** The driver has asked to get out: the car brakes to a halt by itself, and then they do. */
+		let stopping = false
 		let cameraYaw = heading
 		let roll = 0
 		let pitch = 0
@@ -83,8 +85,8 @@ export async function createCar(game: Game): Promise<Place> {
 			capture: true,
 			update(dt: number, pose: Pose) {
 				const axes = game.input.axes()
-				const gas = Math.max(axes.y, 0)
-				const brake = Math.max(-axes.y, 0)
+				const gas = stopping ? 0 : Math.max(axes.y, 0)
+				const brake = stopping ? 1 : Math.max(-axes.y, 0)
 				const before = index
 				const spot = track.nearest(x, z, index)
 				index = spot.index
@@ -92,11 +94,14 @@ export async function createCar(game: Game): Promise<Place> {
 				const onTrack = spot.side < here.left + 1 && -spot.side < here.right + 1
 
 				let accel = gas * Math.min(TRACTION, POWER / Math.max(speed, 1))
-				accel -= brake * (speed > 0.5 ? BRAKES : 4)
+				if (stopping) accel -= Math.sign(speed) * BRAKES
+				else accel -= brake * (speed > 0.5 ? BRAKES : 4)
 				accel -= DRAG * speed * Math.abs(speed) + Math.sign(speed) * 0.3
 				// Off the road the car is ploughing through water.
 				if (!onTrack) accel -= speed * 1.4
-				speed = clamp(speed + accel * dt, -7, 92)
+				const faster = speed + accel * dt
+				// Brakes stop a car; they do not send it the other way.
+				speed = stopping && faster * speed <= 0 ? 0 : clamp(faster, -7, 92)
 				if (!gas && !brake && Math.abs(speed) < 0.2) speed = 0
 
 				// The tyres can only turn the car so hard; more grip with speed, from the wing.
@@ -166,11 +171,12 @@ export async function createCar(game: Game): Promise<Place> {
 					pose.quaternion.setFromRotationMatrix(look.lookAt(pose.position, aim, up))
 					pose.fov = 58 + pace * 0.2
 				}
+				if (stopping && speed === 0) game.control(null)
 			},
 			key(code, down) {
 				if (!down) return false
 				if (code === 'KeyC') cockpit = !cockpit
-				else if (code === 'KeyE' && Math.abs(speed) < 3) game.control(null)
+				else if (code === 'KeyE' || code === 'Enter') stopping = true
 				else if (code === 'KeyR') {
 					// Back onto the road, pointing the right way.
 					const here = track.points[track.nearest(x, z).index]
@@ -180,6 +186,9 @@ export async function createCar(game: Game): Promise<Place> {
 					speed = 0
 				} else return false
 				return true
+			},
+			back() {
+				stopping = true
 			},
 			leave() {
 				driving = false

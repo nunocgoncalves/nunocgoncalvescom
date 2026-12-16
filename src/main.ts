@@ -117,7 +117,7 @@ function control(next: Controller | null, seconds = 1): void {
 	input.capture = active().capture
 	if (input.capture) input.lock()
 	else input.unlock()
-	hud.back(next !== null && (!next.capture || input.touch))
+	hud.back(next !== null && (!next.capture || input.touch || !input.locked))
 	hud.reticle(next ? 'off' : 'dot')
 }
 
@@ -153,6 +153,11 @@ input.onKey = (code, down) => {
 	if (active().key?.(code, down)) return
 	// Escape steps back from anything you sit or stand at.
 	if (code === 'Escape' && down && current && !current.capture) control(null)
+}
+// Driving, flying and the viewfinder keep the mouse. Whenever they do not have it (after Escape, or
+// before the browser hands it over), the way out is a button on the screen.
+input.onLock = (locked) => {
+	if (current?.capture && !input.touch) hud.back(!locked)
 }
 input.onClick = (x, y) => {
 	if (!started) return

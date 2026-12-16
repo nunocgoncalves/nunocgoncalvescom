@@ -26,6 +26,8 @@ export class Input {
 	onRelease: () => void = () => {}
 	onWheel: (delta: number) => void = () => {}
 	onContext: () => void = () => {}
+	/** The mouse was taken for looking around, or given back (by Escape, or by the browser). */
+	onLock: (locked: boolean) => void = () => {}
 
 	private stickX = 0
 	private stickY = 0
@@ -52,6 +54,7 @@ export class Input {
 			// The browser keeps Escape for itself while the pointer is locked; losing the lock is how it shows.
 			if (was && !this.locked && !this.releasing) this.onKey('Escape', true)
 			this.releasing = false
+			if (was !== this.locked) this.onLock(this.locked)
 		})
 
 		const pointers = new Map<number, { x: number; y: number; startX: number; startY: number; at: number; moved: number; stick: boolean }>()
