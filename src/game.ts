@@ -28,6 +28,8 @@ export interface Controller {
 	drag?(dx: number, dy: number): void
 	release?(): void
 	wheel?(delta: number): void
+	/** There is nothing to step back from here, so the way-out button never shows. */
+	fixed?: boolean
 	/** What the way-out button does here, when that is more than stepping back. */
 	back?(): void
 	leave?(): void

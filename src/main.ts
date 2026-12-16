@@ -117,7 +117,7 @@ function control(next: Controller | null, seconds = 1): void {
 	input.capture = active().capture
 	if (input.capture) input.lock()
 	else input.unlock()
-	hud.back(next !== null && (!next.capture || input.touch || !input.locked))
+	hud.back(next !== null && !next.fixed && (!next.capture || input.touch || !input.locked))
 	hud.reticle(next ? 'off' : 'dot')
 }
 
@@ -157,7 +157,7 @@ input.onKey = (code, down) => {
 // Driving, flying and the viewfinder keep the mouse. Whenever they do not have it (after Escape, or
 // before the browser hands it over), the way out is a button on the screen.
 input.onLock = (locked) => {
-	if (current?.capture && !input.touch) hud.back(!locked)
+	if (current?.capture && !current.fixed && !input.touch) hud.back(!locked)
 }
 input.onClick = (x, y) => {
 	if (!started) return
@@ -234,6 +234,7 @@ function wake(): Controller {
 	let t = 0
 	return {
 		capture: true,
+		fixed: true,
 		update(dt, out) {
 			t += dt
 			// On your back, looking at the sky, for as long as it takes the plane to be there; then up, and round to it.
