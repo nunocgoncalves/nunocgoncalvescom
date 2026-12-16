@@ -1,0 +1,425 @@
+:root {
+	--haze: #e7ddd0;
+	--ink: #2b2a28;
+	--edge: max(18px, env(safe-area-inset-left));
+	--foot: max(18px, env(safe-area-inset-bottom));
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	height: 100%;
+	margin: 0;
+	overflow: hidden;
+	background: var(--haze);
+	color: var(--ink);
+	font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+	-webkit-font-smoothing: antialiased;
+	overscroll-behavior: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+button {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+}
+
+svg {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.4;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+#stage,
+#stage canvas {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	display: block;
+	touch-action: none;
+}
+
+/* The mark in the middle of the view */
+
+#reticle {
+	position: fixed;
+	left: 50%;
+	top: 50%;
+	width: 5px;
+	height: 5px;
+	margin: -2.5px;
+	border-radius: 50%;
+	background: rgb(255 255 255 / 0.75);
+	box-shadow: 0 0 0 1px rgb(0 0 0 / 0.18);
+	pointer-events: none;
+	transition:
+		width 0.18s,
+		height 0.18s,
+		margin 0.18s,
+		background 0.18s,
+		opacity 0.3s;
+}
+
+#reticle[data-state='off'] {
+	opacity: 0;
+}
+
+#reticle[data-state='use'] {
+	width: 22px;
+	height: 22px;
+	margin: -11px;
+	background: transparent;
+	box-shadow:
+		inset 0 0 0 1.5px rgb(255 255 255 / 0.9),
+		0 0 0 1px rgb(0 0 0 / 0.2);
+}
+
+/* Viewfinder */
+
+#frame {
+	position: fixed;
+	inset: 7vmin;
+	pointer-events: none;
+}
+
+#frame i {
+	position: absolute;
+	width: 28px;
+	height: 28px;
+	border: 0 solid rgb(255 255 255 / 0.85);
+	filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.4));
+}
+
+#frame i:nth-child(1) {
+	left: 0;
+	top: 0;
+	border-width: 1.5px 0 0 1.5px;
+}
+
+#frame i:nth-child(2) {
+	right: 0;
+	top: 0;
+	border-width: 1.5px 1.5px 0 0;
+}
+
+#frame i:nth-child(3) {
+	left: 0;
+	bottom: 0;
+	border-width: 0 0 1.5px 1.5px;
+}
+
+#frame i:nth-child(4) {
+	right: 0;
+	bottom: 0;
+	border-width: 0 1.5px 1.5px 0;
+}
+
+#frame b {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 56px;
+	height: 40px;
+	margin: -20px -28px;
+	border: 1px solid rgb(255 255 255 / 0.7);
+	border-radius: 3px;
+}
+
+/* The five parts of the plane */
+
+#parts {
+	position: fixed;
+	left: 50%;
+	bottom: calc(var(--foot) + 10px);
+	display: flex;
+	gap: 14px;
+	padding: 8px 14px;
+	border-radius: 999px;
+	background: rgb(255 255 255 / 0.28);
+	backdrop-filter: blur(8px);
+	transform: translateX(-50%);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.8s;
+}
+
+#parts.show {
+	opacity: 1;
+}
+
+#parts svg {
+	width: 22px;
+	height: 22px;
+	color: rgb(43 42 40 / 0.3);
+	transition: color 0.6s;
+}
+
+#parts svg[data-state='held'] {
+	color: #a4572a;
+}
+
+#parts svg[data-state='fitted'] {
+	color: var(--ink);
+}
+
+/* How to move, shown until you do */
+
+#keys {
+	position: fixed;
+	left: 50%;
+	bottom: calc(var(--foot) + 48px);
+	width: 92px;
+	transform: translateX(-50%);
+	color: rgb(255 255 255 / 0.85);
+	filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.3));
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 1.5s;
+}
+
+#keys.show {
+	opacity: 1;
+}
+
+/* Digits while driving and flying */
+
+#dash {
+	position: fixed;
+	left: 50%;
+	bottom: calc(var(--foot) + 14px);
+	display: flex;
+	gap: 22px;
+	transform: translateX(-50%);
+	font: 500 20px/1 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+	font-variant-numeric: tabular-nums;
+	color: #fff;
+	text-shadow: 0 1px 6px rgb(0 0 0 / 0.35);
+	pointer-events: none;
+}
+
+#back {
+	position: fixed;
+	left: var(--edge);
+	top: max(16px, env(safe-area-inset-top));
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	background: rgb(255 255 255 / 0.3);
+	backdrop-filter: blur(8px);
+}
+
+#back svg {
+	width: 16px;
+	height: 16px;
+	vertical-align: middle;
+}
+
+/* Photos */
+
+#prints {
+	position: fixed;
+	right: var(--edge);
+	bottom: calc(var(--foot) + 34px);
+	display: flex;
+	flex-direction: row-reverse;
+}
+
+.print {
+	display: block;
+	width: 112px;
+	margin-left: -52px;
+	padding: 5px 5px 20px;
+	background: #f6f3ec;
+	box-shadow: 0 6px 22px rgb(0 0 0 / 0.25);
+	animation:
+		develop 1.8s ease-out,
+		leave 2.5s ease-in 14s forwards;
+	transition: translate 0.2s;
+}
+
+/* Under the pointer a print waits, so there is time to keep it. */
+.print:hover {
+	translate: 0 -8px;
+	animation-play-state: paused;
+}
+
+.print img {
+	display: block;
+	width: 100%;
+	aspect-ratio: 1;
+	object-fit: cover;
+}
+
+@keyframes leave {
+	to {
+		opacity: 0;
+		translate: 0 14px;
+	}
+}
+
+@keyframes develop {
+	from {
+		opacity: 0;
+		filter: brightness(2.5) blur(2px);
+		translate: 0 -30px;
+	}
+}
+
+#flash,
+#veil {
+	position: fixed;
+	inset: 0;
+	pointer-events: none;
+}
+
+#flash {
+	background: #fff;
+	opacity: 0;
+}
+
+#flash.fire {
+	animation: flash 0.45s ease-out;
+}
+
+@keyframes flash {
+	from {
+		opacity: 0.9;
+	}
+}
+
+#veil {
+	background: #f4efe8;
+	opacity: 1;
+	transition: opacity 0s linear;
+}
+
+/* Name and links: only while the game is not holding the mouse, and at the end */
+
+#about {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: var(--foot);
+	display: flex;
+	justify-content: center;
+	gap: 16px;
+	color: rgb(43 42 40 / 0.7);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 1.2s;
+}
+
+#about.show,
+#about.end {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+#about.end {
+	bottom: max(12vh, 84px);
+	font-size: 15px;
+	color: #fff;
+	text-shadow: 0 1px 8px rgb(0 0 0 / 0.3);
+	transition-duration: 4s;
+}
+
+#about a {
+	color: inherit;
+	text-decoration: none;
+	border-bottom: 1px solid currentColor;
+}
+
+/* The way in: one slow pulse on an empty page */
+
+#start {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	width: 100%;
+	transition:
+		opacity 1s,
+		visibility 1s;
+}
+
+#start.gone {
+	opacity: 0;
+	visibility: hidden;
+}
+
+#start > * {
+	grid-area: 1 / 1;
+}
+
+#start i {
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: rgb(43 42 40 / 0.55);
+	animation: breathe 3.2s ease-in-out infinite;
+	transition:
+		scale 0.6s,
+		opacity 0.6s;
+}
+
+/* While the world is being made the dot is small and still, and a ring closes round it. */
+
+#start.loading i {
+	scale: 0.55;
+	opacity: 0.6;
+	animation: none;
+}
+
+#start.loading.asked i {
+	scale: 1;
+	opacity: 1;
+}
+
+#start svg {
+	width: 44px;
+	height: 44px;
+	rotate: -90deg;
+	opacity: 0;
+	transition: opacity 0.8s;
+}
+
+#start.loading svg {
+	opacity: 1;
+}
+
+#start circle {
+	fill: none;
+	stroke: rgb(43 42 40 / 0.4);
+	stroke-width: 1.25;
+	stroke-linecap: round;
+	stroke-dasharray: 1;
+	stroke-dashoffset: calc(1 - var(--loaded, 0));
+	transition: stroke-dashoffset 0.5s;
+}
+
+@keyframes breathe {
+	0%,
+	100% {
+		transform: scale(1);
+		box-shadow: 0 0 0 0 rgb(43 42 40 / 0.18);
+	}
+	50% {
+		transform: scale(1.25);
+		box-shadow: 0 0 0 22px rgb(43 42 40 / 0);
+	}
+}
+
+[hidden] {
+	display: none !important;
+}
