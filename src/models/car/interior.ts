@@ -1,14 +1,17 @@
 // The cockpit: dash, display, steering wheel, switch panel, roll cage, nets, seat, door cards and
-// the loose equipment. Everything is carbon weave or a cell of the trim atlas (see trim.ts).
+// the loose equipment, and the three mirrors. Everything is carbon weave or a cell of the trim atlas (see trim.ts).
 import * as THREE from 'three'
 import { RoundedBoxGeometry, mat, mergeStatic, screen } from '../kit'
 import type { Shell } from './shell'
-import { lerp, path, roundRect, smooth } from './surf'
+import { lerp, path, rad, roundRect, smooth, spline } from './surf'
 import { WEAVE_SPAN, carbonMaterial, trimAtlas, type Rect } from './trim'
 
 const SX = 0.36 // centre line of the driver's seat
 /** Where the driver's eyes are, in body space. */
-export const EYE = new THREE.Vector3(SX, 0.98, -0.47)
+export const EYE = new THREE.Vector3(SX, 1.03, -0.44)
+// The display stands behind the steering wheel with its top edge no higher, seen from the eye, than the bonnet.
+const DISPLAY_Y = 0.8405
+const DISPLAY_Z = 0.33
 const WEAVE = 0.032 // metres per repeat of the carbon texture
 
 export interface Cabin {
@@ -66,6 +69,81 @@ function loft(rows: P3[][]): THREE.BufferGeometry {
 	geometry.computeVertexNormals()
 	return geometry
 }
+/** A closed skin over rings of points, all of the same length. A ring given twice makes a crease; `start` and `end` close the ends on a point. */
+function hull(rings: P3[][], start?: P3, end?: P3): THREE.BufferGeometry {
+	const n = rings[0].length
+	const rows = rings.map((ring) => [...ring, ring[0]])
+	if (start) rows.unshift(rows[0].map(() => start))
+	if (end) rows.push(rows[0].map(() => end))
+	const geometry = loft(rows)
+	// The first and last point of a ring are the same place, so they share a normal.
+	const normal = geometry.getAttribute('normal')
+	for (let i = 0; i < rows.length; i++) {
+		const a = i * (n + 1)
+		const b = a + n
+		const x = normal.getX(a) + normal.getX(b)
+		const y = normal.getY(a) + normal.getY(b)
+		const z = normal.getZ(a) + normal.getZ(b)
+		const l = Math.hypot(x, y, z) || 1
+		normal.setXYZ(a, x / l, y / l, z / l)
+		normal.setXYZ(b, x / l, y / l, z / l)
+	}
+	return geometry
+}
+/** A loop of `n` points round a rounded section: `at` gets the two coordinates of a superellipse, each from -1 to 1. */
+function loop(n: number, at: (c: number, s: number) => P3, power = 2.5): P3[] {
+	const out: P3[] = []
+	for (let k = 0; k < n; k++) {
+		const a = (k / n) * Math.PI * 2
+		out.push(at(Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** (2 / power), Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** (2 / power)))
+	}
+	return out
+}
+/** Rings of a bar swept along a path in the xy plane. Keys are [x, y, half-width in the plane, half-depth]. */
+function sweep(keys: number[][], sides: number, steps: number, z: number): P3[][] {
+	const line = new THREE.CatmullRomCurve3(
+		keys.map(([x, y]) => new THREE.Vector3(x, y, 0)),
+		false,
+		'catmullrom',
+		0.5,
+	)
+	const rings: P3[][] = []
+	for (let i = 0; i <= steps; i++) {
+		const t = i / steps
+		const p = line.getPoint(t)
+		const tangent = line.getTangent(t)
+		const f = t * (keys.length - 1)
+		const k = Math.min(keys.length - 2, Math.floor(f))
+		const w = lerp(keys[k][2], keys[k + 1][2], f - k)
+		const d = lerp(keys[k][3], keys[k + 1][3], f - k)
+		rings.push(loop(sides, (c, s) => [p.x - tangent.y * w * c, p.y + tangent.x * w * c, z + d * s], 2))
+	}
+	return rings
+}
+/** Round the corners of a closed outline of [x, y] points. */
+function fillet(points: number[][], radius: number, steps = 2): number[][] {
+	const out: number[][] = []
+	const n = points.length
+	for (let i = 0; i < n; i++) {
+		const p = points[i]
+		const a = points[(i + n - 1) % n]
+		const b = points[(i + 1) % n]
+		const la = Math.hypot(a[0] - p[0], a[1] - p[1])
+		const lb = Math.hypot(b[0] - p[0], b[1] - p[1])
+		const ta = Math.min(radius, la / 2.2) / la
+		const tb = Math.min(radius, lb / 2.2) / lb
+		for (let k = 0; k <= steps; k++) {
+			const t = k / steps
+			const u = 1 - t
+			out.push([
+				u * u * lerp(p[0], a[0], ta) + 2 * u * t * p[0] + t * t * lerp(p[0], b[0], tb),
+				u * u * lerp(p[1], a[1], ta) + 2 * u * t * p[1] + t * t * lerp(p[1], b[1], tb),
+			])
+		}
+	}
+	return out
+}
+
 /** Webbing along a path, `width` wide in the direction `across`. */
 function strap(points: P3[], width: number, across: P3): THREE.BufferGeometry {
 	const h = width / 2
@@ -321,15 +399,15 @@ export function buildInterior(shell: Shell, body: THREE.Group, doorParts: THREE.
 	C(loft(fascia))
 	both(C(slab(0.01, 0.19, 0.2), 0.72, 0.717, 0.52))
 
-	// The display stands on the dash in front of the driver, in a hooded carbon housing.
+	// The display is carried on the steering column behind the wheel: a slim unit in a carbon back shell.
 	const display = buildDisplay()
-	const binnacle = aimed(SX, 0.862, 0.27, EYE.x, EYE.y, EYE.z)
-	C(box(0.33, 0.165, 0.05, 0.014), 0, 0, -0.027, binnacle)
-	C(box(0.35, 0.014, 0.1, 0.006), 0, 0.09, -0.004, binnacle)
-	C(box(0.2, 0.1, 0.22, 0.02), 0, -0.06, -0.13, binnacle)
-	place(binnacle, new THREE.PlaneGeometry(0.3, 0.1375), display.material, 0, 0, 0.001)
-	// The air hose on top of the dash, blowing at the driver.
-	T('hose', hose(0.17, 0.043), 0, 0, 0, aimed(0.13, 0.845, 0.56, SX - 0.1, 0.99, -0.4))
+	const panel = aimed(SX, DISPLAY_Y, DISPLAY_Z, EYE.x, EYE.y, EYE.z)
+	T('plastic', box(0.262, 0.127, 0.012, 0.008), 0, 0, -0.0062, panel)
+	C(box(0.246, 0.112, 0.03, 0.012), 0, 0, -0.026, panel)
+	place(panel, new THREE.PlaneGeometry(0.25, 0.1146), display.material, 0, 0, 0.0002)
+	C(box(0.1, 0.13, 0.026, 0.008), SX, DISPLAY_Y - 0.1, DISPLAY_Z + 0.035)
+	// The air hose on top of the dash. It lies across the dash, so the driver sees its ribbed side and its mouth.
+	T('hose', hose(0.19, 0.038), 0, 0, 0, aimed(0.19, 0.828, 0.6, -0.2, 0.86, 0.1))
 
 	// ---- Switch panel on the centre console, turned towards the driver ----
 	// In the pod, +x is the driver's right, +y is up the panel and +z comes out of it.
@@ -380,101 +458,183 @@ export function buildInterior(shell: Shell, body: THREE.Group, doorParts: THREE.
 
 	// ---- Steering column and wheel. The wheel leans away from the driver and turns around the column ----
 	const column = new THREE.Group()
-	column.position.set(SX, 0.76, 0.04)
+	column.position.set(SX, 0.76, 0.06)
 	column.rotation.x = 0.3
 	body.add(column)
-	C(rod(0.033, 0.36, 20), 0, 0, 0.26, column)
+	C(rod(0.033, 0.36, 20), 0, 0, 0.27, column)
 	T('plastic', rod(0.042, 0.05, 20), 0, 0, 0.1, column)
-	// Coiled cable from the wheel's plug to the dash.
+	// Coiled cable from the wheel's plug, sagging away to the left and into the dash.
 	const coil: P3[] = []
-	for (let k = 0; k <= 176; k++) {
-		const u = k / 176
-		const a = k * (Math.PI / 4)
-		coil.push([lerp(0.04, 0.13, u) + Math.cos(a) * 0.011, lerp(0.02, 0.0, u) - 0.035 * Math.sin(Math.PI * u) + Math.sin(a) * 0.011, lerp(0.075, 0.37, u)])
+	const TURNS = 13
+	for (let k = 0; k <= TURNS * 10; k++) {
+		const u = k / (TURNS * 10)
+		const a = u * TURNS * Math.PI * 2
+		coil.push([lerp(0.05, 0.16, u) + Math.cos(a) * 0.014, -0.012 - 0.055 * Math.sin(Math.PI * u) + Math.sin(a) * 0.014, lerp(0.092, 0.37, u)])
 	}
-	T('rubber', sleeve(coil, 0.0042, 5), 0, 0, 0, column)
+	T('rubber', sleeve(coil, 0.0045, 6), 0, 0, 0, column)
 
+	// The wheel faces -z. Seen from the seat, +x is on the left.
 	const steering = new THREE.Group()
 	column.add(steering)
-	// The carbon frame: a shield with a wing to the top of each grip, open at the top, with openings
-	// for the fingers and above the bottom bar. Seen from the seat, +x is on the left.
-	const HALF = [
-		[0, 0.066],
-		[0.05, 0.066],
-		[0.066, 0.074],
-		[0.105, 0.108],
-		[0.118, 0.114],
-		[0.146, 0.114],
-		[0.152, 0.106],
-		[0.152, -0.1],
-		[0.14, -0.122],
-		[0.11, -0.13],
-		[0, -0.13],
-	]
 	const v2 = (points: number[][], s = 1) => points.map(([x, y]) => new THREE.Vector2(s * x, y))
-	const frame = new THREE.Shape(v2([...HALF, ...HALF.slice(1, -1).reverse().map(([x, y]) => [-x, y])]))
-	const FINGER = [
-		[0.127, 0.08],
-		[0.127, -0.075],
-		[0.112, -0.09],
-		[0.097, -0.07],
-		[0.117, 0.03],
-		[0.121, 0.08],
+	const extruded = (outline: number[][], depth: number, bevel: number, front: number) =>
+		new THREE.ExtrudeGeometry(new THREE.Shape(v2(outline)), { depth: depth - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 1 }).translate(0, 0, front + bevel)
+	const FACE = -0.009 // the front of the carbon plate
+	// The carbon plate: a shield between the two button pods, an arm over the top of each grip and a
+	// web down to each lower corner of the rim. Half of its outline, from the top centre to the bottom centre.
+	const PLATE = [
+		[0, 0.096],
+		[0.03, 0.096],
+		[0.035, 0.093],
+		[0.049, 0.093],
+		[0.118, 0.1155],
+		[0.143, 0.114],
+		[0.1495, 0.101],
+		[0.1475, 0.085],
+		[0.128, 0.0805],
+		[0.076, 0.049],
+		[0.0745, -0.058],
+		[0.084, -0.068],
+		[0.118, -0.081],
+		[0.126, -0.1],
+		[0.094, -0.108],
+		[0.072, -0.095],
+		[0.032, -0.092],
+		[0.027, -0.089],
+		[0, -0.089],
 	]
-	frame.holes.push(new THREE.Path(v2(FINGER)), new THREE.Path(v2(FINGER, -1)))
-	frame.holes.push(
-		new THREE.Path(
-			v2([
-				[-0.062, -0.086],
-				[0.062, -0.086],
-				[0.097, -0.108],
-				[-0.097, -0.108],
-			]),
+	W(extruded(fillet([...PLATE, ...PLATE.slice(1, -1).reverse().map(([x, y]) => [-x, y])], 0.004), 0.008, 0.0015, FACE), 0, 1, -0.17, -0.14, 0, 0, 0, steering)
+	// The pod that carries the buttons: along the arm, then down the side of the shield.
+	const POD = [
+		[0.0505, 0.0905],
+		[0.118, 0.1125],
+		[0.1415, 0.111],
+		[0.1465, 0.1005],
+		[0.145, 0.0875],
+		[0.128, 0.0835],
+		[0.074, 0.0505],
+		[0.0725, -0.057],
+		[0.067, -0.0635],
+		[0.0535, -0.0635],
+		[0.0505, -0.057],
+	]
+	const BUTTONS = [
+		[0.119, 0.0905],
+		[0.102, 0.08],
+		[0.085, 0.0695],
+		[0.0615, 0.016],
+		[0.061, -0.01],
+		[0.0605, -0.036],
+	]
+	const SCREWS = [
+		[0.062, 0.082],
+		[0.137, 0.104],
+		[0.0625, 0.043],
+		[0.0605, -0.056],
+	]
+	// Moulded grip, as [y, x of its centre, half-width outwards, half-width inwards, half-depth to the front, half-depth to the back].
+	// The lug on the inside, level with the hub, is the thumb rest.
+	const GRIP = [
+		[0.078, 0.131, 0.0185, 0.0185, 0.021, 0.02],
+		[0.06, 0.1315, 0.0195, 0.0195, 0.0235, 0.021],
+		[0.042, 0.132, 0.0195, 0.022, 0.0255, 0.021],
+		[0.024, 0.132, 0.0195, 0.03, 0.0275, 0.0205],
+		[0.008, 0.132, 0.0195, 0.0285, 0.027, 0.021],
+		[-0.01, 0.1315, 0.0195, 0.021, 0.025, 0.022],
+		[-0.04, 0.1305, 0.0195, 0.0195, 0.0235, 0.022],
+		[-0.074, 0.129, 0.019, 0.019, 0.022, 0.021],
+	]
+	const [gx, gOut, gIn, gFront, gBack] = [1, 2, 3, 4, 5].map((k) =>
+		spline(
+			GRIP.map((key) => [key[0], key[k]]),
+			true,
 		),
 	)
-	W(new THREE.ExtrudeGeometry(frame, { depth: 0.008, bevelEnabled: true, bevelSize: 0.0015, bevelThickness: 0.0015, bevelSegments: 1 }).translate(0, 0, -0.0085), 0, 1, -0.17, -0.14, 0, 0, 0, steering)
+	const CORNER = [
+		[0.129, -0.068, 0.0165, 0.019],
+		[0.1285, -0.09, 0.0165, 0.0185],
+		[0.1215, -0.108, 0.016, 0.0175],
+		[0.107, -0.1165, 0.0155, 0.0165],
+		[0.08, -0.118, 0.0148, 0.0155],
+	]
+	const PADDLE = [
+		[0.1, 0.052],
+		[0.124, 0.066],
+		[0.143, 0.055],
+		[0.149, 0.01],
+		[0.143, -0.045],
+		[0.122, -0.06],
+		[0.102, -0.05],
+		[0.097, 0],
+	]
+	const RIM = -0.004 // the middle of the rim's depth
 	const LEFT_CAPS = ['capN', 'capRadio', 'capCrank', 'capAlt', 'capDrink', 'capFlash']
 	const RIGHT_CAPS = ['capPit', 'capOk', 'capWiper', 'capFcy', 'capPlus', 'capMinus']
+	// A push button's cap: a shallow dome, with the legend laid flat across it.
+	const dome = new THREE.SphereGeometry(0.00845, 12, 3, 0, Math.PI * 2, 0, 0.79).rotateX(-Math.PI / 2).translate(0, 0, 0.00595)
+	const domeAt = dome.getAttribute('position')
+	const domeUv = dome.getAttribute('uv')
+	for (let i = 0; i < domeAt.count; i++) domeUv.setXY(i, 0.5 - domeAt.getX(i) / 0.0124, 0.5 + domeAt.getY(i) / 0.0124)
 	for (const s of [1, -1]) {
-		// Moulded grip with a thumb rest.
-		const grip: P3[] = [
-			[s * 0.146, 0.113, 0],
-			[s * 0.151, 0.05, 0],
-			[s * 0.151, -0.03, 0],
-			[s * 0.146, -0.1, 0],
-		]
-		T('rubber', tube(grip, 0.0195, 14, 0.5).scale(1, 1, 1.35), 0, 0, -0.005, steering)
-		T('rubber', new THREE.SphereGeometry(0.0195, 14, 8).scale(1, 0.6, 1.35), s * 0.146, 0.113, -0.005, steering)
-		T('rubber', new THREE.SphereGeometry(0.0195, 14, 8).scale(1, 0.6, 1.35), s * 0.146, -0.1, -0.005, steering)
-		T('rubber', box(0.03, 0.04, 0.034, 0.013), s * 0.134, 0.004, -0.014, steering)
-		// Button strip down the inside of the grip.
-		T('plastic', box(0.027, 0.172, 0.006, 0.006), s * 0.095, 0.014, -0.012, steering).rotation.z = -s * 0.17
+		const side = (points: number[][]) => points.map(([x, ...rest]) => [s * x, ...rest])
+		// The section of the grip at `y`, drawn at the height `at`; the top ends in a dome under the arm.
+		const ringAt = (y: number, at = y, scale = 1) =>
+			loop(16, (c, d) => [s * (gx(y) + (c > 0 ? gOut(y) : gIn(y)) * c * scale), at, RIM + (d < 0 ? gFront(y) : gBack(y)) * d * scale])
+		const rings = [ringAt(0.078, 0.0865, 0.45), ringAt(0.078, 0.0835, 0.82)]
+		for (let i = 0; i <= 20; i++) rings.push(ringAt(lerp(0.078, -0.074, i / 20)))
+		P('grip', hull(rings, [s * 0.131, 0.0875, RIM], [s * 0.129, -0.076, RIM]), 0, 0, 0, steering)
+		// The lower corner of the rim is wrapped in carbon.
+		W(hull(sweep(side(CORNER), 12, 10, RIM), undefined, [s * 0.078, -0.118, RIM]), 0, 1, -0.17, -0.14, 0, 0, 0, steering)
+		T('pod', extruded(fillet(side(POD), 0.004), 0.0045, 0.001, FACE - 0.0045), 0, 0, 0, steering)
 		const caps = s === 1 ? LEFT_CAPS : RIGHT_CAPS
-		caps.forEach((name, k) => {
-			const x = s * lerp(0.107, 0.083, k / 5)
-			const y = lerp(0.084, -0.056, k / 5)
-			T('plastic', rod(0.0102, 0.008, 18), x, y, -0.017, steering)
-			P(name, new THREE.CircleGeometry(0.0092, 20).rotateY(Math.PI), x, y, -0.0213, steering)
+		BUTTONS.forEach(([x, y], k) => {
+			T('plastic', rod(0.0074, 0.005, 14, 0.0082), s * x, y, FACE - 0.007, steering)
+			P(caps[k], dome.clone(), s * x, y, FACE - 0.0095, steering)
 		})
-		// Shift paddle behind the grip.
-		W(box(0.07, 0.1, 0.004, 0.002), 0, 1, -0.04, -0.06, s * 0.118, 0.012, 0.03, steering).rotation.y = s * 0.2
-		T('plastic', box(0.05, 0.02, 0.03, 0.004), s * 0.06, 0.012, 0.022, steering)
+		for (const [x, y] of SCREWS) T('steel', rod(0.0021, 0.002, 6), s * x, y, FACE - 0.0052, steering)
+		// Shift paddle behind the grip, on an arm from the hub.
+		W(extruded(fillet(side(PADDLE), 0.008), 0.004, 0.001, 0), 0, 1, -0.17, -0.14, 0, 0, 0.03, steering)
+		T('plastic', slab(0.075, 0.02, 0.008), s * 0.062, 0.004, 0.03, steering)
 	}
-	T('rubber', new THREE.CylinderGeometry(0.0125, 0.0125, 0.22, 14).rotateZ(Math.PI / 2), 0, -0.119, -0.004, steering)
-	// Rotary switches, each in a coloured ring.
-	const KNOBS: [string, number, number, number][] = [
-		['ringRed', 0.036, 0.024, 0.3],
-		['ringGreen', -0.036, 0.03, -0.5],
-		['ringYellow', 0.031, -0.046, 1.1],
-		['ringBlue', -0.033, -0.042, 0.2],
+	P('grip', new THREE.CylinderGeometry(0.0135, 0.0135, 0.17, 14).rotateZ(Math.PI / 2), 0, -0.118, RIM, steering)
+	// Rotary switches. Each stands in a recess under a lit ring of its own colour; the fourth has a coloured dial instead.
+	const collar = new THREE.LatheGeometry(
+		[
+			[0.0138, 0],
+			[0.0172, 0],
+			[0.0172, 0.0012],
+			[0.0162, 0.003],
+			[0.0146, 0.003],
+			[0.0138, 0.0016],
+		].map(([r, h]) => new THREE.Vector2(r, h)),
+		28,
+	).rotateX(-Math.PI / 2)
+	const KNOBS: [string, string, number, number, number][] = [
+		['ringRed', 'tagTcLat', 0.031, 0.04, 0.35],
+		['ringGreen', 'tagTcLong', -0.031, 0.04, -0.5],
+		['dial', 'tagMap', 0.025, -0.036, 1.2],
+		['ringBlue', 'tagAbs', -0.025, -0.036, 0.15],
 	]
-	for (const [ring, x, y, turn] of KNOBS) {
-		T(ring, new THREE.TorusGeometry(0.0185, 0.0032, 8, 28), x, y, -0.0105, steering)
-		T('flock', rod(0.0165, 0.003, 24), x, y, -0.011, steering)
-		T('plastic', rod(0.0115, 0.013, 20), x, y, -0.018, steering)
-		T('rubber', box(0.007, 0.028, 0.008, 0.003), x, y, -0.0255, steering).rotation.z = turn
+	for (const [ring, legend, x, y, turn] of KNOBS) {
+		if (ring === 'dial') P(ring, new THREE.CircleGeometry(0.0165, 28).rotateY(Math.PI), x, y, FACE - 0.0006, steering)
+		else {
+			T(ring, collar.clone(), x, y, FACE, steering)
+			T('flock', new THREE.CircleGeometry(0.014, 24).rotateY(Math.PI), x, y, FACE - 0.0004, steering)
+		}
+		const knob = new THREE.Group()
+		knob.position.set(x, y, FACE)
+		knob.rotation.z = turn
+		steering.add(knob)
+		const small = ring === 'dial' ? 0.75 : 1
+		T('plastic', rod(0.0088 * small, 0.009, 18, 0.0098 * small), 0, 0, -0.0045, knob)
+		T('plastic', box(0.0065, 0.0215 * small, 0.008, 0.0025), 0, 0, -0.0115, knob)
+		T('white', slab(0.0014, 0.007, 0.0006), 0, 0.006 * small, -0.0156, knob)
+		P(legend, new THREE.PlaneGeometry(0.018, 0.006).rotateY(Math.PI), x, y + 0.0215, FACE - 0.0003, steering)
 	}
-	T('plastic', rod(0.03, 0.06, 20), 0, 0, 0.03, steering)
+	// Behind the plate: the electronics box and the quick-release hub.
+	T('plastic', box(0.094, 0.15, 0.02, 0.006), 0, 0.002, 0.009, steering)
+	T('plastic', rod(0.031, 0.05, 20), 0, 0, 0.045, steering)
+	T('alu', rod(0.034, 0.008, 20), 0, 0, 0.05, steering)
 	// Everything on the wheel becomes one mesh; the group itself is what turns.
 	mergeStatic(steering)
 	steering.userData.dynamic = true
@@ -499,17 +659,16 @@ export function buildInterior(shell: Shell, body: THREE.Group, doorParts: THREE.
 		[0.63, 0.82, HOOP],
 		[-0.63, 0.82, HOOP],
 	])
-	const header: P3[] = [
-		[0.56, 1.04, 0.1],
-		[0, 1.09, 0.14],
-		[-0.56, 1.04, 0.1],
-	]
-	pipe(header)
-	pipe([
-		[0, 1.09, 0.14],
-		[0, 1.126, -0.3],
-		[0, 1.12, HOOP],
-	])
+	// The roof rails and the bar across between them are tucked up under the roof. The bar crosses above
+	// the driver's forehead, not at the top of the windscreen, where it would cut off the view up the road.
+	const under = (x: number, z: number, drop: number): P3 => [x, top.point(z, Math.abs(x), -drop, [0, 0, 0])[1], z]
+	const corner = under(0.56, 0.1, 0.042)
+	const node = under(0.552, 0, 0.043)
+	const crown = under(0, 0.03, 0.036)
+	const half = [node, under(0.45, 0.008, 0.038), under(0.3, 0.02, 0.036), under(0.15, 0.027, 0.036)]
+	pipe([...half, crown, ...half.map(([x, y, z]) => [-x, y, z]).reverse()])
+	const spine = under(0, -0.3, 0.05)
+	pipe([crown, spine, [0, 1.12, HOOP]])
 	pipe([
 		[0.69, 0.6, 0.63],
 		[-0.69, 0.6, 0.63],
@@ -517,8 +676,9 @@ export function buildInterior(shell: Shell, body: THREE.Group, doorParts: THREE.
 	// From the main hoop along the roof, down the windscreen pillar to the floor.
 	const rail: P3[] = [
 		[0.5, 1.07, HOOP],
-		[0.535, 1.105, -0.2],
-		[0.56, 1.04, 0.1],
+		under(0.535, -0.2, 0.044),
+		node,
+		corner,
 		[0.63, 0.86, 0.42],
 		[0.68, 0.7, 0.6],
 		[0.7, 0.14, 0.68],
@@ -540,7 +700,7 @@ export function buildInterior(shell: Shell, body: THREE.Group, doorParts: THREE.
 			[0.4, 0.8, -1.4],
 		]),
 	)
-	T('pad', sleeve(along(rail, 0.1, 0.4, 0.12, 14), 0.027, 12))
+	T('pad', sleeve(along(rail, 0.067, 0.25, 0.12, 11), 0.027, 12))
 	T('pad', sleeve(along(upper, 0.06, 0.46, 0.12, 10), 0.029))
 	T('pad', sleeve(along(lower, 0.54, 0.94, 0.12, 10), 0.029))
 	both(T('white', box(0.13, 0.012, 0.13, 0.004), 0.7, 0.149, 0.68))
@@ -562,32 +722,28 @@ export function buildInterior(shell: Shell, body: THREE.Group, doorParts: THREE.
 			both(hole)
 		}
 	}
-	gusset(rail[2], header[1], rail[3])
-	gusset(rail[2], header[1], rail[1], 0.11)
+	gusset(node, half[1], corner, 0.11)
+	gusset(node, half[1], rail[1], 0.11)
 	gusset(rail[0], rail[1], hoop[2], 0.11)
 	gusset([0.66, 0.75, HOOP], [0.54, 1.0, HOOP], [0, 0.82, HOOP], 0.11)
-	gusset([0, 1.12, HOOP], [0.42, 1.12, HOOP], [0, 1.126, -0.3], 0.1)
+	gusset([0, 1.12, HOOP], [0.42, 1.12, HOOP], spine, 0.1)
 
-	// ---- Roof: carbon lining, the rescue hatch, the sun strip, the mirror, the wiper seen from inside ----
+	// ---- Roof: carbon lining, the rescue hatch, the sun strip, the wiper seen from inside ----
 	// Picture axes of `top` are [z, x].
-	const headerZ = (x: number) => 0.23 - 0.11 * (x / 0.62) ** 2
-	both(C(top.patch((s, t) => [lerp(headerZ(lerp(0, 0.585, t)) - 0.015, -0.89, s), lerp(0, 0.585, t)], 22, 12, -0.012)))
-	both(T('flock', top.patch((s, t) => [headerZ(lerp(0, 0.5, s)) + lerp(0.004, 0.075, t), lerp(0, 0.5, s)], 14, 3, -0.004)))
+	const headerZ = (x: number) => 0.23 - 0.06 * (x / 0.525) ** 2
+	both(C(top.patch((s, t) => [lerp(headerZ(lerp(0, 0.585, t)) + 0.006, -0.89, s), lerp(0, 0.585, t)], 22, 12, -0.012)))
+	both(T('flock', top.patch((s, t) => [headerZ(lerp(0, 0.5, s)) + lerp(-0.004, 0.056, t), lerp(0, 0.5, s)], 14, 3, -0.004)))
 	T('alu', top.ribbon(roundRect(-0.6, 0.1, -0.15, 0.47, 0.04), 0.016, -0.0135, true))
 	for (const z of [-0.6, -0.15]) {
 		const p = top.point(z, 0.285, -0.02, [0, 0, 0])
 		T('redAno', box(0.05, 0.012, 0.022, 0.004), p[0], p[1], p[2])
 	}
-	const rear = aimed(0.02, 1.032, 0.15, EYE.x - 0.5, EYE.y - 0.05, EYE.z - 0.4)
-	T('plastic', box(0.25, 0.064, 0.02, 0.01), 0, 0, 0, rear)
-	P('mirror', new THREE.PlaneGeometry(0.236, 0.05), 0, 0, 0.0105, rear)
-	T('plastic', box(0.03, 0.05, 0.03, 0.008), 0, 0.045, -0.012, rear)
 	T(
 		'rubber',
 		top.ribbon(
 			path([
 				[0.93, 0.03],
-				[0.56, -0.1],
+				[0.9, -0.34],
 			]),
 			0.02,
 			0.0105,
@@ -622,7 +778,7 @@ export function buildInterior(shell: Shell, body: THREE.Group, doorParts: THREE.
 	}
 	cloth(box(0.34, 0.08, 0.42, 0.035, 3), 0, 0.235, -0.17, -0.12)
 	cloth(box(0.34, 0.62, 0.08, 0.035, 3), 0, 0.56, -0.5, -0.3)
-	cloth(box(0.3, 0.22, 0.06, 0.03, 3), 0, 0.95, -0.645)
+	cloth(box(0.3, 0.22, 0.06, 0.03, 3), 0, 0.95, -0.66)
 	for (const s of [1, -1]) {
 		cloth(box(0.07, 0.15, 0.44, 0.03, 3), s * 0.195, 0.28, -0.16, -0.12)
 		cloth(box(0.065, 0.36, 0.2, 0.03, 3), s * 0.2, 0.52, -0.4, -0.3)
@@ -632,7 +788,7 @@ export function buildInterior(shell: Shell, body: THREE.Group, doorParts: THREE.
 		T('alu', box(0.03, 0.06, 0.36, 0.004), SX + s * 0.17, 0.175, -0.2)
 	}
 	C(box(0.42, 0.7, 0.014, 0.004), SX, 0.547, -0.545).rotation.x = -0.3
-	C(box(0.45, 0.22, 0.014, 0.004), SX, 0.95, -0.683)
+	C(box(0.45, 0.22, 0.014, 0.004), SX, 0.95, -0.697)
 	// Six-point harness, lying in the empty seat. Shoulder belts come from the bar behind.
 	for (const s of [1, -1]) {
 		const x = SX + s * 0.085
@@ -744,6 +900,62 @@ export function buildInterior(shell: Shell, body: THREE.Group, doorParts: THREE.
 	unit(-0.36, 0.36, 0.2, 0.24, 0.07)
 	unit(-0.62, 0.42, 0.16, 0.2, 0.055)
 	C(box(0.56, 0.008, 0.72, 0.002), -0.47, 0.146, 0.42)
+
+	// ---- Mirrors: the wide one under the windscreen header and one on each door ----
+	// A mirror head looks along its own +z: a shell that is open at the back, where the glass sits in a
+	// recess behind a lip. `skew` makes one end taller, the glass is convex with the given radius, and `turn` angles it in the shell.
+	const mirrorHead = (head: THREE.Object3D, a: number, b: number, depth: number, power: number, skew: number, radius: number, turn: number) => {
+		const ring = (inset: number, z: (x: number, y: number) => number, scale = 1) =>
+			loop(
+				28,
+				(c, s) => {
+					const x = (a - inset) * scale * c
+					const y = (b - inset) * scale * s * (1 + (skew * x) / a)
+					return [x, y, z(x, y)]
+				},
+				power,
+			)
+		const swing = Math.abs(Math.sin(turn)) * a
+		const recess = (a * a + b * b) / (2 * radius) + swing + 0.004
+		const rings = [ring(0.007, () => -recess), ring(0.0055, () => 0), ring(0, () => 0), ring(0, () => 0), ring(0, () => -recess - 0.002)]
+		for (const degrees of [20, 40, 58, 74, 85]) rings.push(ring(0, () => -recess - 0.002 - depth * Math.sin(rad(degrees)), Math.cos(rad(degrees)) ** 0.8))
+		T('gloss', hull(rings, undefined, [0, 0, -recess - 0.002 - depth]), 0, 0, 0, head)
+		const glass = new THREE.Group()
+		glass.position.z = -0.003 - swing
+		glass.rotation.y = turn
+		head.add(glass)
+		const curved = (x: number, y: number) => -(x * x + y * y) / (2 * radius)
+		const pane = hull([ring(0.0065, curved), ring(0.0065, curved, 0.66), ring(0.0065, curved, 0.33)], undefined, [0, 0, 0])
+		// A mirror shows every flaw in its normals, so they are set exactly.
+		const at = pane.getAttribute('position')
+		const normal = pane.getAttribute('normal')
+		for (let i = 0; i < at.count; i++) {
+			const l = Math.hypot(at.getX(i) / radius, at.getY(i) / radius, 1)
+			normal.setXYZ(i, at.getX(i) / radius / l, at.getY(i) / radius / l, 1 / l)
+		}
+		T('mirror', pane, 0, 0, 0, glass)
+	}
+	// The wide mirror hangs on a short stalk from the roof, just behind the top of the windscreen.
+	const rear = aimed(0, 1.12, 0.085, 0.2935, 1.031, -0.867)
+	mirrorHead(rear, 0.125, 0.026, 0.012, 6, 0, 0.7, 0)
+	const foot = under(0, 0.15, 0.014)
+	T('steel', new THREE.SphereGeometry(0.011, 12, 8), -0.008, 1.125, 0.115)
+	T('plastic', tube([[-0.008, 1.125, 0.115], foot], 0.007, 8))
+	T('plastic', box(0.05, 0.008, 0.04, 0.003), foot[0], foot[1], foot[2])
+	for (const s of [1, -1]) {
+		const parent = s === 1 ? doorParts : body
+		const head = aimed(s * 0.93, 0.885, 0.36, s * 0.72, 0.955, -0.615, parent)
+		// In the head, +x points at the car on the left-hand mirror and away from it on the right-hand one.
+		mirrorHead(head, 0.092, 0.056, 0.085, 3.4, -s * 0.14, 1.4, s === 1 ? 0.05 : -0.09)
+		// The blade it stands on, growing out of the door's shoulder.
+		const BLADE = [
+			[0.775, 0.806, 0.43, 0.075, 0.014],
+			[0.83, 0.815, 0.425, 0.062, 0.012],
+			[0.88, 0.824, 0.42, 0.052, 0.01],
+			[0.925, 0.832, 0.415, 0.046, 0.01],
+		]
+		T('gloss', hull(BLADE.map(([x, y, z, chord, thick]) => loop(12, (c, d) => [s * x, y + (thick / 2) * d, z + (chord / 2) * c], 2))), 0, 0, 0, parent)
+	}
 
 	// ---- The display's state ----
 	let speed = 0

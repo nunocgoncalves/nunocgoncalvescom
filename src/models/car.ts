@@ -64,8 +64,8 @@ export function buildCar(): Car {
 	tag(door, 'door')
 	mergeStatic(body)
 	tag(body, 'car')
-	// The driver looks three degrees below the horizon, which brings the whole steering wheel into view.
-	const driverEye = anchor(body, EYE, new THREE.Vector3(EYE.x, 0.69, 5))
+	// The driver looks seven degrees below the horizon: the road ahead and the whole steering wheel are in view.
+	const driverEye = anchor(body, EYE, new THREE.Vector3(EYE.x, EYE.y - Math.tan((7 * Math.PI) / 180) * (5 - EYE.z), 5))
 
 	// Wheels stay on the ground: hub (steers) > side (mirrors the right-hand wheels) > rolling part.
 	const wheelMats: WheelMats = {

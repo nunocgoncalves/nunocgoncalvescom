@@ -175,17 +175,8 @@ export function trimAtlas(): Trim {
 	})
 
 	flat('white', '#c9cbcb', 0.42)
-	// The interior mirror shows a painted reflection: sky over the dark of the cabin.
-	const reflection: Draw = (pen, x, y, w, h) => {
-		const shade = pen.createLinearGradient(0, y, 0, y + h)
-		shade.addColorStop(0, '#9aa7b1')
-		shade.addColorStop(0.55, '#7d858b')
-		shade.addColorStop(0.62, '#2b2d30')
-		shade.addColorStop(1, '#17181a')
-		pen.fillStyle = shade
-		pen.fillRect(x, y, w, h)
-	}
-	cell('mirror', 64, 64, 0.2, 0, reflection, reflection)
+	// Mirror glass: polished metal, which reflects the sky around the car.
+	cell('mirror', 64, 64, 0.03, 1, fill('#f3f5f6'))
 	flat('hose', '#1c1d1f', 0.62)
 	flat('pad', '#0e0e0f', 0.95)
 	flat('rubber', '#131314', 0.78)
@@ -271,6 +262,44 @@ export function trimAtlas(): Trim {
 	key('keyTc', ['TC', 'WET'])
 	key('keyFuel', ['FUEL', 'PUMP'])
 	key('keyHazard', ['HAZARD'], '#ff8a3a')
+
+	// Parts of the steering wheel: the stippled rubber of its grips, the coloured dial under one rotary
+	// switch and the legends of all four, and the gloss black of the mirror housings.
+	cell('grip', 96, 96, 0.48, 0, (pen, x, y, w, h) => {
+		fill('#1d1e20')(pen, x, y, w, h)
+		for (let k = 0; k < 500; k++) {
+			pen.fillStyle = random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.16)'
+			pen.fillRect(x + random() * w, y + random() * h, 1.5, 1.5)
+		}
+	})
+	const sector = (pen: Pen, x: number, y: number, r: number, from: number, to: number, style: string) => {
+		pen.fillStyle = style
+		pen.beginPath()
+		pen.moveTo(x, y)
+		pen.arc(x, y, r, from, to)
+		pen.fill()
+	}
+	cell('dial', 64, 64, 0.5, 0, (pen, x, y, w, h) => {
+		fill('#0d0e0f')(pen, x, y, w, h)
+		sector(pen, x + w / 2, y + h / 2, w / 2, Math.PI, Math.PI * 1.4, '#d9c22b')
+		sector(pen, x + w / 2, y + h / 2, w / 2, Math.PI * 1.4, Math.PI * 1.75, '#e4e6e8')
+		sector(pen, x + w / 2, y + h / 2, w / 2, Math.PI * 1.75, Math.PI * 2.1, '#4aa3e0')
+		sector(pen, x + w / 2, y + h / 2, w * 0.27, 0, Math.PI * 2, '#0d0e0f')
+		text(pen, ['MAP'], x + w / 2, y + h * 0.82, 11, '#e4e6e8')
+	})
+	for (const [name, legend] of [
+		['tagTcLat', 'TC-LAT'],
+		['tagTcLong', 'TC-LONG'],
+		['tagMap', 'MAP'],
+		['tagAbs', 'ABS'],
+	]) {
+		cell(name, 96, 32, 0.5, 0, (pen, x, y, w, h) => {
+			fill('#101113')(pen, x, y, w, h)
+			text(pen, [legend], x + w / 2, y + h / 2 + 1, 19, '#e6e8ea')
+		})
+	}
+	flat('gloss', '#0c0d0e', 0.22)
+	flat('pod', '#242528', 0.4)
 
 	// A sheet of the same weave, for carbon parts that share a mesh with other trim: 1.3 mm to the pixel.
 	const tile = document.createElement('canvas')

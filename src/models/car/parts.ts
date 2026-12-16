@@ -216,13 +216,13 @@ export function buildParts(shell: Shell, body: THREE.Group, door: THREE.Object3D
 			m.black,
 		)
 	}
-	// Single wiper, parked across the windscreen.
+	// Single wiper, parked along the foot of the windscreen, out of the driver's view of the road.
 	put(
 		body,
 		top.ribbon(
 			path([
 				[0.93, 0.03],
-				[0.56, -0.1],
+				[0.9, -0.34],
 			]),
 			0.022,
 			0.012,
@@ -329,19 +329,10 @@ export function buildParts(shell: Shell, body: THREE.Group, door: THREE.Object3D
 	put(body, neck, m.black, 0.46)
 	put(body, neck, m.black, -0.46)
 
-	// ---- Mirrors (the left one is on the door) and tow hooks ----
+	// ---- Door handle and tow hooks; the door also carries its mirror and its inner panel (interior.ts) ----
 	const doorParts = new THREE.Group()
 	doorParts.position.copy(door.position).negate()
 	door.add(doorParts)
-	// A flat housing on a thin blade that grows out of the door.
-	const housing = new RoundedBoxGeometry(0.15, 0.082, 0.11, 4, 0.034)
-	const mirrorGlass = new THREE.PlaneGeometry(0.118, 0.052).rotateY(Math.PI)
-	for (const s of [1, -1]) {
-		const parent = s === 1 ? doorParts : body
-		put(parent, housing, m.black, s * 0.945, 0.858, 0.4)
-		put(parent, mirrorGlass, m.metal, s * 0.945, 0.858, 0.3445)
-		put(parent, box(0.15, 0.012, 0.05, 0.005), m.black, s * 0.865, 0.812, 0.405)
-	}
 	// Door handle.
 	const grip = side.point(0.63, -0.37, 0.012, [0, 0, 0])
 	put(doorParts, box(0.016, 0.022, 0.17, 0.007), m.black, grip[0], grip[1], grip[2])
