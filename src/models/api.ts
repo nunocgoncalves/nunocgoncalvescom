@@ -77,6 +77,8 @@ export interface Car extends Model {
 	setLights(lights: { head?: boolean; brake?: boolean }): void
 	/** Swing the driver's door. open from 0 (shut) to 1 (fully open). */
 	setDoor(open: number): void
+	/** Show what the car is doing on the dash display and its shift lights. speed in km/h, gear 0 for neutral, revs from 0 to 1. */
+	setDash(dash: { speed: number; gear: number; revs: number }): void
 	/** Eye anchor of the driver, looking ahead over the steering wheel. */
 	driverEye: THREE.Object3D
 	/** Distance between the axles, and the rolling radius of the tyres, in metres. */

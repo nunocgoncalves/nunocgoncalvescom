@@ -66,6 +66,7 @@ export async function createCar(game: Game): Promise<Place> {
 		doorTarget = 0
 		car.setLights({ head: true })
 		let cockpit = false
+		const dash = { speed: 0, gear: 0, revs: 0 }
 		/** The driver has asked to get out: the car brakes to a halt by itself, and then they do. */
 		let stopping = false
 		let cameraYaw = heading
@@ -136,7 +137,13 @@ export async function createCar(game: Game): Promise<Place> {
 
 				const pace = Math.abs(speed)
 				const gear = Math.min(5, Math.floor(pace / 15))
-				game.audio.engine('car', 0.22 + 0.78 * clamp((pace - gear * 15) / 15, 0, 1) * (gear ? 1 : 0.8), gas)
+				const revs = 0.22 + 0.78 * clamp((pace - gear * 15) / 15, 0, 1) * (gear ? 1 : 0.8)
+				game.audio.engine('car', revs, gas)
+				// The display shows what the engine sounds like: first gear from a standstill, reverse going backwards.
+				dash.speed = pace * 3.6
+				dash.gear = speed < -0.2 ? -1 : gear + 1
+				dash.revs = revs
+				car.setDash(dash)
 				if (!onTrack && pace > 2 && Math.random() < dt * 9) game.ripple(x, z, 2.5)
 
 				// A lap counts when the car crosses the line forwards after passing the far side of the circuit.
@@ -195,6 +202,7 @@ export async function createCar(game: Game): Promise<Place> {
 				game.audio.engine('car', null)
 				game.hud.dash(null)
 				car.setLights({ head: false, brake: false })
+				car.setDash({ speed: 0, gear: 0, revs: 0 })
 				car.setSteer(0)
 				car.body.rotation.set(0, 0, 0)
 				// Anywhere but near the grid, the dream puts the car back where it was found.

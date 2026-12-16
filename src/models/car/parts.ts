@@ -1,6 +1,7 @@
 // Everything fitted to the body shell: aero, lights, interior, mirrors and small parts.
 import * as THREE from 'three'
-import { RoundedBoxGeometry, mat, mergeStatic, printed } from '../kit'
+import { RoundedBoxGeometry } from '../kit'
+import { buildInterior, type Cabin } from './interior'
 import { FRONT_WHEEL, HEADLIGHT, LOUVRE, REAR_WHEEL, type Shell } from './shell'
 import { lerp, path, roundRect } from './surf'
 
@@ -53,10 +54,8 @@ function tile(geometry: THREE.BufferGeometry, u: number, v: number, pitch = 0.01
 	geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
 	return geometry
 }
-const tube = (points: number[][], radius = 0.02) =>
-	new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)), false, 'catmullrom', 0.12), points.length * 6, radius, 8)
 
-export function buildParts(shell: Shell, body: THREE.Group, door: THREE.Object3D, m: Mats): { steering: THREE.Object3D } {
+export function buildParts(shell: Shell, body: THREE.Group, door: THREE.Object3D, m: Mats): Cabin {
 	const put = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0, rx = 0) => {
 		const mesh = new THREE.Mesh(geometry, material)
 		mesh.position.set(x, y, z)
@@ -351,164 +350,5 @@ export function buildParts(shell: Shell, body: THREE.Group, door: THREE.Object3D
 	put(body, hook, m.red, 0.42, 0.56, rear.at(0.42, 0.56) - 0.022)
 
 	// ---- Cabin ----
-	put(body, box(1.6, 0.02, 1.95), m.liner, 0, 0.125, -0.02)
-	put(body, box(1.4, 0.7, 0.02), m.liner, 0, 0.45, 0.93)
-	put(body, box(1.5, 0.7, 0.02), m.liner, 0, 0.47, -0.97)
-	put(body, box(1.24, 0.02, 0.7), m.liner, 0, 0.83, -1.3)
-	put(body, box(1.28, 0.2, 0.5, 0.04), m.black, 0, 0.685, 0.68)
-
-	// Roll cage.
-	const hoop = [
-		[0.68, 0.14, -0.72],
-		[0.66, 0.75, -0.72],
-		[0.54, 1.0, -0.72],
-		[0.42, 1.1, -0.72],
-		[0, 1.12, -0.72],
-	]
-	put(body, tube([...hoop, ...hoop.slice(0, 4).map(([x, y, z]) => [-x, y, z]).reverse()]), m.paint)
-	put(
-		body,
-		tube([
-			[0.54, 1.0, -0.72],
-			[-0.62, 0.16, -0.72],
-		]),
-		m.paint,
-	)
-	put(
-		body,
-		tube([
-			[0.56, 1.04, 0.1],
-			[0, 1.09, 0.14],
-			[-0.56, 1.04, 0.1],
-		]),
-		m.paint,
-	)
-	for (const bar of [
-		[
-			[0.5, 1.07, -0.72],
-			[0.535, 1.105, -0.2],
-			[0.56, 1.04, 0.1],
-			[0.63, 0.86, 0.42],
-			[0.68, 0.7, 0.6],
-			[0.7, 0.14, 0.68],
-		],
-		[
-			[0.72, 0.55, 0.62],
-			[0.74, 0.4, 0],
-			[0.7, 0.2, -0.68],
-		],
-		[
-			[0.72, 0.22, 0.62],
-			[0.74, 0.4, 0],
-			[0.7, 0.6, -0.68],
-		],
-		[
-			[0.45, 1.08, -0.72],
-			[0.4, 0.8, -1.4],
-		],
-	]) {
-		pair(tube(bar), m.paint)
-	}
-
-	// Race seat, on the left.
-	const SX = 0.36
-	put(body, box(0.4, 0.1, 0.46, 0.04), m.black, SX, 0.22, -0.18, -0.15)
-	put(body, box(0.42, 0.68, 0.09, 0.04), m.black, SX, 0.56, -0.5, -0.33)
-	for (const s of [1, -1]) {
-		put(body, box(0.05, 0.16, 0.42, 0.02), m.black, SX + s * 0.2, 0.27, -0.16, -0.15)
-		put(body, box(0.05, 0.3, 0.2, 0.02), m.black, SX + s * 0.21, 0.58, -0.42, -0.33)
-		put(body, box(0.045, 0.2, 0.24, 0.02), m.black, SX + s * 0.16, 0.93, -0.53)
-	}
-
-	// Dash display, drawn in code.
-	const display = printed(768, 320, (pen) => {
-		pen.fillStyle = '#05070a'
-		pen.fillRect(0, 0, 768, 320)
-		for (let k = 0; k < 24; k++) {
-			pen.fillStyle = k < 14 ? '#1f8f3a' : k < 20 ? '#c9a21a' : '#b3261e'
-			pen.globalAlpha = k < 7 ? 1 : 0.28
-			pen.fillRect(24 + k * 30, 16, 24, 30)
-		}
-		pen.globalAlpha = 1
-		pen.textAlign = 'center'
-		pen.fillStyle = '#f2f4f6'
-		pen.font = 'bold 170px sans-serif'
-		pen.fillText('N', 384, 232)
-		pen.font = 'bold 30px sans-serif'
-		pen.textAlign = 'left'
-		const cells: [string, string, number, number][] = [
-			['SPEED', '0 km/h', 28, 100],
-			['WATER', '82 °C', 28, 180],
-			['OIL', '96 °C', 28, 260],
-			['LAP', '2:17.4', 548, 100],
-			['FUEL', '74.0 L', 548, 180],
-			['TC 4', 'ABS 5', 548, 260],
-		]
-		for (const [label, value, x, y] of cells) {
-			pen.fillStyle = '#7f8a94'
-			pen.font = '22px sans-serif'
-			pen.fillText(label, x, y - 30)
-			pen.fillStyle = '#f2f4f6'
-			pen.font = 'bold 34px sans-serif'
-			pen.fillText(value, x, y)
-		}
-		pen.strokeStyle = '#2b3138'
-		pen.lineWidth = 3
-		pen.strokeRect(250, 62, 268, 236)
-	})
-	const screenMaterial = mat.lamp(0xffffff, 0.55)
-	screenMaterial.emissiveMap = display
-	const eye = new THREE.Vector3(SX, 0.98, -0.4)
-	const panel = put(body, new THREE.PlaneGeometry(0.264, 0.11), screenMaterial, SX, 0.878, 0.33)
-	panel.lookAt(eye)
-	const bezel = put(body, box(0.29, 0.135, 0.03, 0.008), m.black, SX, 0.876, 0.347)
-	bezel.lookAt(eye)
-
-	// Steering wheel: it leans away from the driver and turns around its own column.
-	const column = new THREE.Group()
-	column.position.set(SX, 0.76, 0.04)
-	column.rotation.x = 0.3
-	body.add(column)
-	put(column, new THREE.CylinderGeometry(0.024, 0.03, 0.34, 20).rotateX(Math.PI / 2), m.black, 0, 0, 0.19)
-	const steering = new THREE.Group()
-	steering.userData.dynamic = true
-	column.add(steering)
-	put(steering, new THREE.TorusGeometry(0.138, 0.016, 12, 56).scale(1, 0.8, 1), m.black)
-	put(steering, box(0.27, 0.1, 0.026, 0.012), m.black)
-	const buttons = printed(512, 200, (pen) => {
-		pen.fillStyle = '#131416'
-		pen.fillRect(0, 0, 512, 200)
-		const dots: [number, number, string, string][] = [
-			[60, 52, '#b3261e', 'PIT'],
-			[150, 52, '#1f8f3a', 'RADIO'],
-			[362, 52, '#2a62c9', 'DRINK'],
-			[452, 52, '#c9a21a', 'FLASH'],
-			[60, 138, '#d9dbde', 'TC-'],
-			[150, 138, '#d9dbde', 'TC+'],
-			[362, 138, '#d9dbde', 'ABS-'],
-			[452, 138, '#d9dbde', 'ABS+'],
-		]
-		pen.textAlign = 'center'
-		pen.font = 'bold 17px sans-serif'
-		for (const [x, y, colour, label] of dots) {
-			pen.fillStyle = colour
-			pen.beginPath()
-			pen.arc(x, y, 21, 0, Math.PI * 2)
-			pen.fill()
-			pen.fillStyle = '#c8ccd0'
-			pen.fillText(label, x, y + 44)
-		}
-		pen.strokeStyle = '#3a3d41'
-		pen.lineWidth = 4
-		pen.strokeRect(206, 40, 100, 120)
-		pen.fillStyle = '#c8ccd0'
-		pen.fillText('N', 256, 108)
-	})
-	put(steering, new THREE.PlaneGeometry(0.25, 0.09).rotateY(Math.PI), new THREE.MeshStandardMaterial({ map: buttons, roughness: 0.6 }), 0, 0, -0.0135)
-	// The rim and the hub become one mesh; the group itself is what turns.
-	steering.userData.dynamic = false
-	mergeStatic(steering)
-	steering.userData.dynamic = true
-
-	return { steering }
+	return buildInterior(shell, body, doorParts)
 }

@@ -1,8 +1,9 @@
 // Porsche 911 GT3 R (type 992). The body surface is in car/shell.ts, the fitted parts in
-// car/parts.ts and the wheels in car/wheels.ts.
+// car/parts.ts, the cockpit in car/interior.ts and the wheels in car/wheels.ts.
 import * as THREE from 'three'
 import type { Car } from './api'
 import { anchor, mat, mergeStatic, printed, tag } from './kit'
+import { EYE } from './car/interior'
 import { buildParts, type Mats } from './car/parts'
 import { FRONT_WHEEL, REAR_WHEEL, buildShell } from './car/shell'
 import { buildCaliper, buildRolling, type WheelMats } from './car/wheels'
@@ -57,12 +58,14 @@ export function buildCar(): Car {
 			door.add(new THREE.Mesh(geometry, lookup[material] ?? mats.black))
 		} else body.add(new THREE.Mesh(geometry, lookup[material] ?? mats.black))
 	}
-	const { steering } = buildParts(shell, body, door, mats)
+	const cabin = buildParts(shell, body, door, mats)
+	const { steering } = cabin
 	mergeStatic(door)
 	tag(door, 'door')
 	mergeStatic(body)
 	tag(body, 'car')
-	const driverEye = anchor(body, new THREE.Vector3(0.36, 0.98, -0.4), new THREE.Vector3(0.36, 0.92, 5))
+	// The driver looks three degrees below the horizon, which brings the whole steering wheel into view.
+	const driverEye = anchor(body, EYE, new THREE.Vector3(EYE.x, 0.69, 5))
 
 	// Wheels stay on the ground: hub (steers) > side (mirrors the right-hand wheels) > rolling part.
 	const wheelMats: WheelMats = {
@@ -106,7 +109,9 @@ export function buildCar(): Car {
 	return {
 		group,
 		body,
-		update() {},
+		update(t) {
+			cabin.tick(t)
+		},
 		setSteer(angle) {
 			for (const hub of steered) hub.rotation.y = angle
 			steering.rotation.z = -angle * STEERING_RATIO
@@ -118,6 +123,9 @@ export function buildCar(): Car {
 			if (lights.head !== undefined) head = lights.head
 			if (lights.brake !== undefined) brake = lights.brake
 			applyLights()
+		},
+		setDash(dash) {
+			cabin.setDash(dash.speed, dash.gear, dash.revs)
 		},
 		setDoor(open) {
 			door.rotation.y = -Math.min(1, Math.max(0, open)) * DOOR_SWING
