@@ -15,7 +15,7 @@ export interface TrackPoint {
 }
 
 /** Where the start line sits in the world. The hub the player walks around is at the origin. */
-const START = { x: 40, z: -140 }
+const START = { x: 40, z: -72 }
 const ROAD_Y = 0.05
 const VERGE = 1.6
 

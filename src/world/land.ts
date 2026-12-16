@@ -3,11 +3,11 @@ import * as THREE from 'three'
 /** Low rises of sand that stand a little above the water. grass is how thickly it grows there, 0 to 1. */
 export const MOUNDS = [
 	{ x: 7, z: -6, r: 9, h: 0.22, grass: 0.1 }, // where you wake
-	{ x: -70, z: -30, r: 30, h: 0.75, grass: 1 }, // the rack, in tall grass
-	{ x: 25, z: -45, r: 15, h: 0.35, grass: 0.2 }, // the camera
-	{ x: 60, z: 50, r: 20, h: 0.4, grass: 0.12 }, // the booth
-	{ x: -18, z: 62, r: 12, h: 0.18, grass: 0.5 },
-	{ x: 96, z: -20, r: 17, h: 0.3, grass: 0.6 },
+	{ x: -49, z: -21, r: 24, h: 0.7, grass: 1 }, // the rack, in tall grass
+	{ x: 17, z: -32, r: 13, h: 0.33, grass: 0.2 }, // the camera
+	{ x: 42, z: 35, r: 17, h: 0.38, grass: 0.12 }, // the booth
+	{ x: -22, z: 50, r: 11, h: 0.18, grass: 0.5 }, // clear of the plane's take-off run along x = 0
+	{ x: 70, z: -12, r: 15, h: 0.3, grass: 0.6 },
 ]
 
 function ripple(x: number, z: number): number {
@@ -148,7 +148,8 @@ export function createLand(scene: THREE.Scene) {
 		const cx = (random() - 0.5) * 420
 		const cz = (random() - 0.5) * 420
 		if (Math.abs(cx) < 16 && cz > -20) continue // keep the plane's way out clear
-		if (cz < -118) continue // and the track
+		if (cz < -52) continue // and the track
+		if (Math.hypot(cx + 38, cz - 24) < 9) continue // and the piano, which stands in the water
 		const size = 1 + random() * 3
 		for (let i = 0; i < 40 * size; i++) {
 			const angle = random() * Math.PI * 2

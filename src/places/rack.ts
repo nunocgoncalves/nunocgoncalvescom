@@ -4,7 +4,7 @@ import { loadModel } from '../models/load'
 import { heightAt } from '../world/land'
 import { bounds, damp, facing, footprint, seated } from './util'
 
-const AT = { x: -70, z: -30 }
+const AT = { x: -49, z: -21 }
 const GPUS = ['train.py', 'train.py', 'embed.py', 'serve.py']
 
 /** The rack in the tall grass, with a console that answers when typed at. */

@@ -6,7 +6,7 @@ import { heightAt } from '../world/land'
 import type { PlanePlace } from './plane'
 import { bounds, clamp, facing, footprint } from './util'
 
-const AT = { x: 25, z: -45 }
+const AT = { x: 17, z: -32 }
 const LOOK = 0.0011
 /** Vertical field of view at the wide and long ends of the zoom, in degrees. */
 const WIDE = 50

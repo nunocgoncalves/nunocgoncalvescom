@@ -4,7 +4,7 @@ import { loadModel } from '../models/load'
 import { heightAt } from '../world/land'
 import { bounds, clamp, facing, footprint, grip, seated } from './util'
 
-const AT = { x: 60, z: 50 }
+const AT = { x: 42, z: 35 }
 /** Controls that start somewhere other than the middle. */
 const START: Record<string, number> = { 'fader:1': 0, 'fader:2': 0.85, 'fader:3': 0.85, 'fader:4': 0, master: 0.7 }
 const JOG_SPEED = (33.3 / 60) * Math.PI * 2

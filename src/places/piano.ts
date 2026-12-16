@@ -5,7 +5,7 @@ import { loadModel } from '../models/load'
 import { buildIgnitionKey } from './props'
 import { bounds, facing, footprint, grip, seated } from './util'
 
-const AT = { x: -55, z: 35 }
+const AT = { x: -38, z: 24 }
 
 /** Computer keys for an octave and a bit from middle C. */
 const TYPED: Record<string, number> = {
@@ -81,7 +81,7 @@ export async function createPiano(game: Game): Promise<Place> {
 	const piano = await loadModel<Piano>('piano', [1.6, 1.5, 3.4])
 	const root = piano.group
 	root.position.set(AT.x, 0, AT.z)
-	root.rotation.y = facing(AT.x, AT.z, -20, 10)
+	root.rotation.y = facing(AT.x, AT.z, -14, 7)
 	root.updateMatrixWorld(true)
 	const sound = piano.seat.getWorldPosition(new THREE.Vector3())
 
